@@ -1,3 +1,4 @@
+import re
 import streamlit as st
 from datetime import datetime
 
@@ -48,6 +49,19 @@ st.markdown("""
         display: none !important;
     }
 
+    /* 버튼 스타일 시인성 강화 */
+    div.stButton > button {
+        background-color: #2563eb !important;
+        color: #ffffff !important;
+        border: 1px solid #60a5fa !important;
+        border-radius: 10px !important;
+        font-weight: 700 !important;
+        padding: 0.45rem 1rem !important;
+    }
+    div.stButton > button p {
+        color: #ffffff !important;
+    }
+
     /* 탭 메뉴: 버튼형(알약) 스타일로 선택/비선택 모두 또렷하게 */
     div[data-testid="stTabs"] button[data-baseweb="tab"] {
         background-color: #162033 !important;
@@ -80,11 +94,23 @@ st.markdown("""
         background-color: #131b2b !important;
         border: 1px solid #263550 !important;
         border-radius: 12px !important;
+        margin-bottom: 12px !important;
     }
     [data-testid="stExpander"] summary, [data-testid="stExpander"] summary p {
         background-color: #182235 !important;
         color: #f8fafc !important;
         border-radius: 10px !important;
+    }
+
+    /* 위험 경고 배너 */
+    .risk-banner {
+        background-color: rgba(239, 68, 68, 0.18);
+        border: 1px solid rgba(239, 68, 68, 0.65);
+        border-radius: 12px;
+        padding: 12px 14px;
+        margin-bottom: 12px;
+        color: #fecaca;
+        font-size: 13.5px;
     }
 
     /* 경매 회차 요약 바 */
@@ -125,7 +151,6 @@ st.markdown("""
     .muted { color: #cbd5e1; font-size: 12px; }
     .hint-won { color: #60a5fa; font-size: 12px; font-weight: 600; margin-top: -10px; margin-bottom: 10px; }
 
-    /* 모바일에서도 한 줄로 깔끔하게 나오도록 글자 크기 자동 조절 */
     .val-xl {
         font-size: clamp(17px, 4.6vw, 23px);
         font-weight: 800;
@@ -152,10 +177,31 @@ st.markdown("""
 """, unsafe_allow_html=True)
 
 # ---------------------------------------------------------
-# 2. 공통 포맷 및 계산 함수
+# 2. 초기 상태값(Session State) 세팅
+# ---------------------------------------------------------
+defaults = {
+    "appraisal": 60000,
+    "sell_price": 62000,
+    "target_profit": 3000,
+    "hold_months": 6,
+    "region_opt": "서울 (20%)",
+    "deposit_opt": "일반 (10%)",
+    "fail_opt": "1유찰",
+    "m_case": "",
+    "m_price": "",
+    "m_fee": "",
+    "risk_warnings": [],
+    "parse_notice": "",
+}
+for k, v in defaults.items():
+    if k not in st.session_state:
+        st.session_state[k] = v
+
+
+# ---------------------------------------------------------
+# 3. 공통 포맷·계산·태인 텍스트 파싱 함수
 # ---------------------------------------------------------
 def fmt_krw(manwon: float) -> str:
-    """만 원 단위 -> 'O억 O,OOO만 원'"""
     sign = "-" if manwon < 0 else ""
     val = abs(round(manwon))
     eok = val // 10000
@@ -169,7 +215,6 @@ def fmt_krw(manwon: float) -> str:
 
 
 def fmt_won(manwon: float) -> str:
-    """만 원 단위 -> '600,000,000원' (천 단위 콤마)"""
     return f"{int(round(manwon * 10000)):,}원"
 
 
@@ -185,11 +230,104 @@ def calc_brokerage_fee(sell_price_manwon: float) -> float:
     return sell_price_manwon * rate
 
 
+def parse_taein_text(raw: str) -> dict:
+    res = {}
+
+    # 1) 사건번호
+    m_case_no = re.search(r'([가-힣]+\d+계\s*\d{4}-\d+|\d{4}타경\d+)', raw)
+    case_no = m_case_no.group(1).strip() if m_case_no else ""
+
+    # 2) 소재지 주소
+    m_addr = re.search(r'\[목록\d+\]\s*(?:\d{5}\s*)?([^\[\n]+?)(?:\s*\[|\s*지도|\n)', raw)
+    addr = m_addr.group(1).strip() if m_addr else ""
+    if case_no or addr:
+        res["m_case"] = " · ".join([x for x in [case_no, addr] if x])
+
+    # 3) 지역 (서울 20% / 경기·기타 30%)
+    area_check = addr if addr else raw[:400]
+    res["region_opt"] = "서울 (20%)" if "서울" in area_check else "경기·기타 (30%)"
+
+    # 4) 최초 감정가 (원 -> 만 원)
+    m_app = re.search(r'감\s*-?\s*정\s*-?\s*가[\s\S]{0,20}?([\d,]{7,})', raw)
+    if not m_app:
+        m_app = re.search(r'감정평가\s*합계\s*([\d,]{7,})', raw)
+    if m_app:
+        app_won = int(m_app.group(1).replace(",", ""))
+        app_man = max(1000, min(500000, round(app_won / 10000)))
+        res["appraisal"] = app_man
+
+    # 5) 현재 진행 회차 (기일내역의 '진행' 행 기준)
+    m_round = re.search(r'(\d)차\s*\d{4}\.\d{2}\.\d{2}\s*진행', raw)
+    if m_round:
+        rnd = int(m_round.group(1))
+        round_map = {1: "신건 (100%)", 2: "1유찰", 3: "2유찰", 4: "3유찰"}
+        res["fail_opt"] = round_map.get(rnd, "3유찰")
+
+    # 6) 입찰보증금 (10% vs 20%)
+    if re.search(r'입\s*-?\s*찰\s*-?\s*보\s*-?\s*증\s*-?\s*금[\s\S]{0,20}?\(20%\)', raw):
+        res["deposit_opt"] = "재경매 (20%)"
+    else:
+        res["deposit_opt"] = "일반 (10%)"
+
+    # 7) 미납 관리비
+    m_fee = re.search(r'체납액\s*:\s*([\d,]+)', raw)
+    if m_fee:
+        fee_won = int(m_fee.group(1).replace(",", ""))
+        m_mon = re.search(r'(\d+개월)', raw[m_fee.start():m_fee.start() + 80])
+        mon_txt = f" ({m_mon.group(1)})" if m_mon else ""
+        res["m_fee"] = f"약 {round(fee_won / 10000):,}만 원{mon_txt}"
+
+    # 8) 최근 매매 실거래가 (최대 2건 추출)
+    trades = re.findall(r'매매\s*(\d{4}\.\d{2}\.\d{2})[^\n]*?([\d,]{8,})', raw)
+    if trades:
+        trade_vals = [round(int(t[1].replace(",", "")) / 10000) for t in trades[:2]]
+        res["m_price"] = "최근 실거래 매매 " + " / ".join([fmt_krw(v) for v in trade_vals])
+        res["sell_price"] = max(1000, min(500000, trade_vals[0]))
+    elif "appraisal" in res:
+        res["sell_price"] = res["appraisal"]
+
+    # 9) 핵심 위험 키워드 감지
+    warnings = []
+    checks = [
+        ("선순위임차인", "선순위 임차인 존재"),
+        ("소멸되지", "매각으로 소멸되지 않는 권리 있음"),
+        ("인수액", "낙찰자 인수 금액 발생 가능"),
+        ("유치권", "유치권 신고/언급"),
+        ("법정지상권", "법정지상권 이슈"),
+        ("위반건축물", "위반건축물 등재"),
+    ]
+    for kw, msg in checks:
+        if kw in raw:
+            warnings.append(msg)
+    res["risk_warnings"] = warnings
+
+    return res
+
+
 # ---------------------------------------------------------
-# 3. 헤더 및 3개 탭 구성
+# 4. 헤더 및 선택형 태인 자동 입력 바
 # ---------------------------------------------------------
 st.markdown("<div style='font-size:24px; font-weight:800; color:#ffffff; margin-bottom:4px;'>🏠 경매 투자 계산기</div>", unsafe_allow_html=True)
-st.markdown("<div style='color:#cbd5e1; font-size:13px; margin-bottom:14px;'>현장 10초 판정 · 입력은 '만 원' 단위 (원 단위 자동 표시) · 세전 기준</div>", unsafe_allow_html=True)
+st.markdown("<div style='color:#cbd5e1; font-size:13px; margin-bottom:12px;'>현장 10초 판정 · 입력은 '만 원' 단위 (원 단위 자동 표시) · 세전 기준</div>", unsafe_allow_html=True)
+
+with st.expander("📋 태인 정보 붙여넣기 (선택 · 자동 입력)", expanded=False):
+    raw_text = st.text_area(
+        "부동산태인 사건 페이지를 복사해 붙여넣으세요 (급할 땐 닫아두고 직접 입력)",
+        height=120,
+        placeholder="태인 페이지 내용을 전체 복사 → 여기 붙여넣기 → 아래 [자동 채우기] 클릭",
+    )
+    if st.button("⚡ 자동 채우기", use_container_width=True):
+        if raw_text.strip():
+            parsed = parse_taein_text(raw_text)
+            for k, v in parsed.items():
+                st.session_state[k] = v
+            st.session_state["parse_notice"] = "✅ 태인 정보가 1번(수익)·3번(메모) 탭에 자동 입력되었습니다. 예상 급매가만 확인해 주세요!"
+            st.rerun()
+        else:
+            st.warning("붙여넣은 내용이 없습니다.")
+
+if st.session_state.get("parse_notice"):
+    st.success(st.session_state["parse_notice"])
 
 tab1, tab2, tab3 = st.tabs(["💰 경매 수익", "🏢 임대 수익", "📝 임장 메모"])
 
@@ -197,30 +335,36 @@ tab1, tab2, tab3 = st.tabs(["💰 경매 수익", "🏢 임대 수익", "📝 �
 # TAB 1: 경매 수익 계산기
 # =========================================================
 with tab1:
+    if st.session_state.get("risk_warnings"):
+        warn_items = " · ".join(st.session_state["risk_warnings"])
+        st.markdown(
+            f"<div class='risk-banner'><b>⚠️ 권리분석 주의 키워드 감지</b><br>{warn_items}</div>",
+            unsafe_allow_html=True,
+        )
+
     c1, c2 = st.columns(2)
     with c1:
-        appraisal = st.number_input("최초 감정가 (만 원)", min_value=1000, max_value=500000, value=60000, step=1000)
+        appraisal = st.number_input("최초 감정가 (만 원)", min_value=1000, max_value=500000, step=1000, key="appraisal")
         st.markdown(f"<div class='hint-won'>→ {fmt_won(appraisal)} ({fmt_krw(appraisal)})</div>", unsafe_allow_html=True)
 
-        sell_price = st.number_input("예상 급매 매도가 (만 원)", min_value=1000, max_value=500000, value=62000, step=500)
+        sell_price = st.number_input("예상 급매 매도가 (만 원)", min_value=1000, max_value=500000, step=500, key="sell_price")
         st.markdown(f"<div class='hint-won'>→ {fmt_won(sell_price)} ({fmt_krw(sell_price)})</div>", unsafe_allow_html=True)
 
     with c2:
-        target_profit = st.number_input("목표 순수익 (만 원)", min_value=0, max_value=100000, value=3000, step=500)
+        target_profit = st.number_input("목표 순수익 (만 원)", min_value=0, max_value=100000, step=500, key="target_profit")
         st.markdown(f"<div class='hint-won'>→ {fmt_won(target_profit)} ({fmt_krw(target_profit)})</div>", unsafe_allow_html=True)
 
-        hold_months = st.number_input("예상 보유기간 (개월)", min_value=1, max_value=36, value=6, step=1)
+        hold_months = st.number_input("예상 보유기간 (개월)", min_value=1, max_value=36, step=1, key="hold_months")
 
-    # 유찰 저감률 & 입찰보증금 설정
     a1, a2 = st.columns(2)
     with a1:
-        region_opt = st.radio("지역 (유찰 저감률)", ["서울 (20%)", "경기·기타 (30%)"], horizontal=True)
+        region_opt = st.radio("지역 (유찰 저감률)", ["서울 (20%)", "경기·기타 (30%)"], horizontal=True, key="region_opt")
         drop_rate = 0.20 if "서울" in region_opt else 0.30
     with a2:
-        deposit_opt = st.radio("입찰보증금", ["일반 (10%)", "재경매 (20%)"], horizontal=True)
+        deposit_opt = st.radio("입찰보증금", ["일반 (10%)", "재경매 (20%)"], horizontal=True, key="deposit_opt")
         deposit_rate = 0.10 if "일반" in deposit_opt else 0.20
 
-    fail_opt = st.radio("현재 경매 회차", ["신건 (100%)", "1유찰", "2유찰", "3유찰"], index=1, horizontal=True)
+    fail_opt = st.radio("현재 경매 회차", ["신건 (100%)", "1유찰", "2유찰", "3유찰"], horizontal=True, key="fail_opt")
     fail_map = {"신건 (100%)": 0, "1유찰": 1, "2유찰": 2, "3유찰": 3}
     fail_cnt = fail_map[fail_opt]
 
@@ -243,7 +387,6 @@ with tab1:
     </div>
     """, unsafe_allow_html=True)
 
-    # 입찰가 슬라이더 (최저매각가격부터 시작)
     min_bid = max(1000, int(round(min_sale_price)))
     max_bid = max(int(appraisal * 1.15), min_bid + 5000)
     default_bid = min(max_bid, max(min_bid, int(round(min_sale_price * 1.05, -2))))
@@ -452,8 +595,8 @@ with tab2:
 # TAB 3: 임장 메모 (원클릭 복사 지원)
 # =========================================================
 with tab3:
-    m_case = st.text_input("물건 주소 및 사건번호", placeholder="예: 2026타경10589 · 서울 노원구 중계그린 122동 1503호")
-    m_price = st.text_input("주변 급매 시세 (부동산 확인)", placeholder="예: 같은 평형 급매 7.1억 / 전세 4.0억")
+    m_case = st.text_input("물건 주소 및 사건번호", placeholder="예: 2026타경10589 · 서울 노원구 중계그린 122동 1503호", key="m_case")
+    m_price = st.text_input("주변 급매 시세 (부동산 확인)", placeholder="예: 같은 평형 급매 7.1억 / 전세 4.0억", key="m_price")
 
     mc1, mc2 = st.columns(2)
     with mc1:
@@ -461,18 +604,22 @@ with tab3:
         m_occ = st.selectbox("점유 상태", ["자가 점유", "임차인 점유", "공실", "확인 불가"])
     with mc2:
         m_park = st.selectbox("주차 여건", ["여유 (1.2대+)", "보통 (0.8~1.1대)", "부족 (0.7대 이하)", "이중주차 심함"])
-        m_fee = st.text_input("미납 관리비 등", placeholder="예: 약 80만 원 / 없음")
+        m_fee = st.text_input("미납 관리비 등", placeholder="예: 약 80만 원 / 없음", key="m_fee")
 
     m_note = st.text_area("현장 특이사항", placeholder="채광, 향, 소음, 인근 분위기, 점유자 태도 등 자유롭게 메모")
 
     calc_txt = st.session_state.get("calc_summary", "")
+    warn_txt = ""
+    if st.session_state.get("risk_warnings"):
+        warn_txt = f"\n■ 권리 주의사항: {', '.join(st.session_state['risk_warnings'])}"
+
     memo_text = f"""[경매 임장 기록 · {datetime.now().strftime('%Y-%m-%d')}]
 ■ 물건/사건번호: {m_case or '-'}
 ■ 주변 급매 시세: {m_price or '-'}
 ■ 누수/수리: {m_leak}
 ■ 점유 상태: {m_occ}
 ■ 주차 여건: {m_park}
-■ 미납 관리비: {m_fee or '-'}
+■ 미납 관리비: {m_fee or '-'}{warn_txt}
 ■ 현장 특이사항: {m_note or '-'}
 
 [수익 계산 요약]
