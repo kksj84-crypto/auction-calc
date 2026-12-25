@@ -2,7 +2,7 @@ import streamlit as st
 from datetime import datetime
 
 # ---------------------------------------------------------
-# 1. 페이지 설정 및 고대비 다크모드 CSS (라이트/다크 폰 모두 대응)
+# 1. 페이지 설정 및 고대비 다크모드 CSS (상단 여백 & 탭 시인성 개선)
 # ---------------------------------------------------------
 st.set_page_config(
     page_title="경매 투자 계산기",
@@ -14,9 +14,13 @@ st.set_page_config(
 st.markdown("""
 <style>
     .stApp { background-color: #0b101b !important; color: #f1f5f9 !important; }
-    .block-container { padding-top: 2.2rem; padding-bottom: 3rem; max-width: 760px; }
+    .block-container {
+        padding-top: 4.2rem !important;
+        padding-bottom: 3rem !important;
+        max-width: 760px;
+    }
 
-    /* 모든 위젯 라벨·설명·라디오·탭 글자색 강제 밝게 고정 */
+    /* 모든 위젯 라벨·설명·라디오 글자색 강제 밝게 고정 */
     label, .stMarkdown p, .stCaption, [data-testid="stWidgetLabel"] p {
         color: #e2e8f0 !important;
         font-weight: 600 !important;
@@ -25,12 +29,22 @@ st.markdown("""
         color: #f8fafc !important;
         font-weight: 500 !important;
     }
-    button[data-baseweb="tab"] p {
+
+    /* 탭 메뉴 시인성 강제 개선 (선택/비선택 모두 또렷하게) */
+    button[data-baseweb="tab"],
+    button[data-baseweb="tab"] p,
+    button[data-baseweb="tab"] div,
+    button[data-baseweb="tab"] span {
         color: #cbd5e1 !important;
+        opacity: 1 !important;
         font-weight: 700 !important;
     }
-    button[data-baseweb="tab"][aria-selected="true"] p {
+    button[data-baseweb="tab"][aria-selected="true"],
+    button[data-baseweb="tab"][aria-selected="true"] p,
+    button[data-baseweb="tab"][aria-selected="true"] div,
+    button[data-baseweb="tab"][aria-selected="true"] span {
         color: #ffffff !important;
+        opacity: 1 !important;
     }
 
     /* 펼치기(Expander) 배경 및 헤더 시인성 고정 */
