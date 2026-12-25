@@ -2,7 +2,7 @@ import streamlit as st
 from datetime import datetime
 
 # ---------------------------------------------------------
-# 1. 페이지 설정 및 고대비 다크모드 CSS (상단 여백 & 탭 시인성 개선)
+# 1. 페이지 설정 및 고대비 다크모드 CSS (탭 버튼형 디자인 적용)
 # ---------------------------------------------------------
 st.set_page_config(
     page_title="경매 투자 계산기",
@@ -30,21 +30,31 @@ st.markdown("""
         font-weight: 500 !important;
     }
 
-    /* 탭 메뉴 시인성 강제 개선 (선택/비선택 모두 또렷하게) */
-    button[data-baseweb="tab"],
-    button[data-baseweb="tab"] p,
-    button[data-baseweb="tab"] div,
-    button[data-baseweb="tab"] span {
-        color: #cbd5e1 !important;
+    /* 탭 메뉴: 버튼형(알약) 스타일로 선택/비선택 모두 또렷하게 */
+    div[data-testid="stTabs"] button[data-baseweb="tab"] {
+        background-color: #162033 !important;
+        border: 1px solid #334155 !important;
+        border-radius: 10px !important;
+        padding: 8px 12px !important;
+        margin-right: 6px !important;
+        color: #e2e8f0 !important;
+        opacity: 1 !important;
+    }
+    div[data-testid="stTabs"] button[data-baseweb="tab"] * {
+        color: #e2e8f0 !important;
         opacity: 1 !important;
         font-weight: 700 !important;
     }
-    button[data-baseweb="tab"][aria-selected="true"],
-    button[data-baseweb="tab"][aria-selected="true"] p,
-    button[data-baseweb="tab"][aria-selected="true"] div,
-    button[data-baseweb="tab"][aria-selected="true"] span {
+    div[data-testid="stTabs"] button[data-baseweb="tab"][aria-selected="true"] {
+        background-color: #2563eb !important;
+        border-color: #60a5fa !important;
         color: #ffffff !important;
-        opacity: 1 !important;
+    }
+    div[data-testid="stTabs"] button[data-baseweb="tab"][aria-selected="true"] * {
+        color: #ffffff !important;
+    }
+    div[data-testid="stTabs"] [data-baseweb="tab-highlight"] {
+        display: none !important;
     }
 
     /* 펼치기(Expander) 배경 및 헤더 시인성 고정 */
@@ -57,6 +67,18 @@ st.markdown("""
         background-color: #182235 !important;
         color: #f8fafc !important;
         border-radius: 10px !important;
+    }
+
+    /* 경매 회차 요약 바 */
+    .auction-bar {
+        background-color: #131b2b;
+        border: 1px solid #2b3b57;
+        border-radius: 12px;
+        padding: 12px 14px;
+        margin: 8px 0 14px 0;
+        display: grid;
+        grid-template-columns: repeat(2, 1fr);
+        gap: 10px;
     }
 
     /* 카드 및 결과 박스 */
@@ -149,9 +171,9 @@ def calc_brokerage_fee(sell_price_manwon: float) -> float:
 # 3. 헤더 및 3개 탭 구성
 # ---------------------------------------------------------
 st.markdown("<div style='font-size:24px; font-weight:800; color:#ffffff; margin-bottom:4px;'>🏠 경매 투자 계산기</div>", unsafe_allow_html=True)
-st.markdown("<div style='color:#cbd5e1; font-size:13px; margin-bottom:14px;'>현장 10초 판정 · 입력은 간편하게 '만 원' 단위 (아래에 원 단위 자동 표시) · 세전 기준</div>", unsafe_allow_html=True)
+st.markdown("<div style='color:#cbd5e1; font-size:13px; margin-bottom:14px;'>현장 10초 판정 · 입력은 '만 원' 단위 (원 단위 자동 표시) · 세전 기준</div>", unsafe_allow_html=True)
 
-tab1, tab2, tab3 = st.tabs(["💰 경매 수익 계산기", "🏢 임대 수익 계산기", "📝 임장 메모"])
+tab1, tab2, tab3 = st.tabs(["💰 경매 수익", "🏢 임대 수익", "📝 임장 메모"])
 
 # =========================================================
 # TAB 1: 경매 수익 계산기
@@ -159,7 +181,7 @@ tab1, tab2, tab3 = st.tabs(["💰 경매 수익 계산기", "🏢 임대 수익 
 with tab1:
     c1, c2 = st.columns(2)
     with c1:
-        appraisal = st.number_input("감정가 (만 원)", min_value=1000, max_value=500000, value=60000, step=1000)
+        appraisal = st.number_input("최초 감정가 (만 원)", min_value=1000, max_value=500000, value=60000, step=1000)
         st.markdown(f"<div class='hint-won'>→ {fmt_won(appraisal)} ({fmt_krw(appraisal)})</div>", unsafe_allow_html=True)
 
         sell_price = st.number_input("예상 급매 매도가 (만 원)", min_value=1000, max_value=500000, value=62000, step=500)
@@ -171,15 +193,49 @@ with tab1:
 
         hold_months = st.number_input("예상 보유기간 (개월)", min_value=1, max_value=36, value=6, step=1)
 
-    min_bid = max(1000, int(appraisal * 0.4))
-    max_bid = int(appraisal * 1.2)
-    default_bid = int(appraisal * 0.8)
+    # 유찰 저감률 & 입찰보증금 설정
+    a1, a2 = st.columns(2)
+    with a1:
+        region_opt = st.radio("지역 (유찰 저감률)", ["서울 (20%)", "경기·기타 (30%)"], horizontal=True)
+        drop_rate = 0.20 if "서울" in region_opt else 0.30
+    with a2:
+        deposit_opt = st.radio("입찰보증금", ["일반 (10%)", "재경매 (20%)"], horizontal=True)
+        deposit_rate = 0.10 if "일반" in deposit_opt else 0.20
+
+    fail_opt = st.radio("현재 경매 회차", ["신건 (100%)", "1유찰", "2유찰", "3유찰"], index=1, horizontal=True)
+    fail_map = {"신건 (100%)": 0, "1유찰": 1, "2유찰": 2, "3유찰": 3}
+    fail_cnt = fail_map[fail_opt]
+
+    min_sale_price = appraisal * ((1.0 - drop_rate) ** fail_cnt)
+    min_sale_pct = ((1.0 - drop_rate) ** fail_cnt) * 100
+    bid_deposit = min_sale_price * deposit_rate
+
+    st.markdown(f"""
+    <div class="auction-bar">
+        <div>
+            <div class="muted">현재 회차 최저매각가격 ({min_sale_pct:.1f}%)</div>
+            <div class="val-lg" style="color:#fbbf24;">{fmt_krw(min_sale_price)}</div>
+            <div class="muted">{fmt_won(min_sale_price)}</div>
+        </div>
+        <div>
+            <div class="muted">입찰보증금 ({int(deposit_rate*100)}%, 최저가 기준)</div>
+            <div class="val-lg" style="color:#38bdf8;">{fmt_krw(bid_deposit)}</div>
+            <div class="muted">{fmt_won(bid_deposit)}</div>
+        </div>
+    </div>
+    """, unsafe_allow_html=True)
+
+    # 입찰가 슬라이더 (최저매각가격부터 시작)
+    min_bid = max(1000, int(round(min_sale_price)))
+    max_bid = max(int(appraisal * 1.15), min_bid + 5000)
+    default_bid = min(max_bid, max(min_bid, int(round(min_sale_price * 1.05, -2))))
+
     bid_price = st.slider(
-        "예상 낙찰가 조절 (만 원)",
+        "예상 낙찰가 조절 (만 원 · 최저매각가격 이상)",
         min_value=min_bid,
         max_value=max_bid,
         value=default_bid,
-        step=500,
+        step=100,
     )
     bid_ratio = (bid_price / appraisal) * 100 if appraisal else 0.0
     st.markdown(
@@ -225,7 +281,10 @@ with tab1:
     cost_factor = 1.0 + acq_rate + (loan_ratio / 100.0) * (loan_rate / 100.0) * (hold_months / 12.0)
     max_bid_limit = (sell_price - brokerage_cost - repair_cost - etc_fixed_cost - target_profit) / cost_factor
 
-    if bid_price <= max_bid_limit and net_profit >= target_profit:
+    if max_bid_limit < min_sale_price:
+        sig_class, sig_title, sig_color = "hero-red", "🔴 이번 회차 패스 (유찰 대기)", "#f87171"
+        sig_desc = f"최저가({fmt_krw(min_sale_price)})가 적정 상한가보다 비쌉니다. 다음 유찰을 기다리세요."
+    elif bid_price <= max_bid_limit and net_profit >= target_profit:
         sig_class, sig_title, sig_color = "hero-green", "🟢 입찰 검토 가능", "#34d399"
         sig_desc = f"입찰 상한가 대비 {fmt_krw(max_bid_limit - bid_price)} 여유가 있습니다."
     elif net_profit > 0 and bid_price <= max_bid_limit * 1.03:
@@ -275,7 +334,8 @@ with tab1:
         """, unsafe_allow_html=True)
 
     st.session_state["calc_summary"] = (
-        f"- 감정가: {fmt_krw(appraisal)} ({fmt_won(appraisal)}) / 예상 급매가: {fmt_krw(sell_price)}\n"
+        f"- 감정가: {fmt_krw(appraisal)} / 최저가({fail_opt}, {min_sale_pct:.1f}%): {fmt_krw(min_sale_price)}\n"
+        f"- 입찰보증금({int(deposit_rate*100)}%): {fmt_krw(bid_deposit)} ({fmt_won(bid_deposit)})\n"
         f"- 입찰 상한가(목표 {fmt_krw(target_profit)}): {fmt_krw(max_bid_limit)} ({max_bid_limit/appraisal*100:.1f}%)\n"
         f"- 시뮬레이션 낙찰가: {fmt_krw(bid_price)} → 예상 순수익 {fmt_krw(net_profit)} (ROI {roi:.1f}%)\n"
         f"- 판정: {sig_title}"
