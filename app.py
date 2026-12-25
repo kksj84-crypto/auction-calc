@@ -220,7 +220,7 @@ for k, v in defaults.items():
 
 
 # ---------------------------------------------------------
-# 3. 공통 포맷·계산·태인 텍스트 파싱 함수
+# 3. 공통 포맷·계산·경매 사이트 텍스트 파싱 함수
 # ---------------------------------------------------------
 def fmt_krw(manwon: float) -> str:
     sign = "-" if manwon < 0 else ""
@@ -246,12 +246,14 @@ def calc_brokerage_fee(sell_price_manwon: float) -> float:
         rate = 0.004
     elif sell_price_manwon < 120000:
         rate = 0.005
-    else:
+    elif sell_price_manwon < 150000:
         rate = 0.006
+    else:
+        rate = 0.007
     return sell_price_manwon * rate
 
 
-def parse_taein_text(raw: str) -> dict:
+def parse_auction_text(raw: str) -> dict:
     res = {}
 
     # 1) 사건번호
@@ -274,7 +276,7 @@ def parse_taein_text(raw: str) -> dict:
         m_app = re.search(r'감정평가\s*합계\s*([\d,]{7,})', raw)
     if m_app:
         app_won = int(m_app.group(1).replace(",", ""))
-        app_man = max(1000, min(500000, round(app_won / 10000)))
+        app_man = max(1000, min(5000000, round(app_won / 10000)))
         res["appraisal"] = app_man
 
     # 5) 현재 진행 회차 (기일내역의 '진행' 행 기준)
@@ -303,7 +305,7 @@ def parse_taein_text(raw: str) -> dict:
     if trades:
         trade_vals = [round(int(t[1].replace(",", "")) / 10000) for t in trades[:2]]
         res["m_price"] = "최근 실거래 매매 " + " / ".join([fmt_krw(v) for v in trade_vals])
-        res["sell_price"] = max(1000, min(500000, trade_vals[0]))
+        res["sell_price"] = max(1000, min(5000000, trade_vals[0]))
     elif "appraisal" in res:
         res["sell_price"] = res["appraisal"]
 
@@ -326,23 +328,23 @@ def parse_taein_text(raw: str) -> dict:
 
 
 # ---------------------------------------------------------
-# 4. 헤더 및 선택형 태인 자동 입력 바
+# 4. 헤더 및 선택형 유료 경매 사이트 자동 입력 바
 # ---------------------------------------------------------
 st.markdown("<div style='font-size:24px; font-weight:800; color:#ffffff; margin-bottom:4px;'>🏠 경매 투자 계산기</div>", unsafe_allow_html=True)
 st.markdown("<div style='color:#cbd5e1; font-size:13px; margin-bottom:12px;'>현장 10초 판정 · 입력은 '만 원' 단위 (원 단위 자동 표시) · 세전 기준</div>", unsafe_allow_html=True)
 
-with st.expander("📋 태인 정보 붙여넣기 (선택 · 자동 입력)", expanded=False):
+with st.expander("📋 유료 경매 사이트 정보 붙여넣기 (선택 · 자동 입력)", expanded=False):
     raw_text = st.text_area(
-        "부동산태인 사건 페이지를 복사해 붙여넣으세요 (급할 땐 닫아두고 직접 입력)",
+        "유료 경매 사이트 사건 페이지를 복사해 붙여넣으세요 (급할 땐 닫아두고 직접 입력)",
         height=120,
-        placeholder="태인 페이지 내용을 전체 복사 → 여기 붙여넣기 → 아래 [자동 채우기] 클릭",
+        placeholder="경매 사이트 사건 내용을 복사 → 여기 붙여넣기 → 아래 [자동 채우기] 클릭",
     )
     if st.button("⚡ 자동 채우기", use_container_width=True):
         if raw_text.strip():
-            parsed = parse_taein_text(raw_text)
+            parsed = parse_auction_text(raw_text)
             for k, v in parsed.items():
                 st.session_state[k] = v
-            st.session_state["parse_notice"] = "✅ 태인 정보가 1번(수익)·3번(메모) 탭에 자동 입력되었습니다. 예상 급매가만 확인해 주세요!"
+            st.session_state["parse_notice"] = "✅ 경매 사이트 정보가 1번(수익)·3번(메모) 탭에 자동 입력되었습니다. 예상 급매가만 확인해 주세요!"
             st.rerun()
         else:
             st.warning("붙여넣은 내용이 없습니다.")
@@ -365,14 +367,14 @@ with tab1:
 
     c1, c2 = st.columns(2)
     with c1:
-        appraisal = st.number_input("최초 감정가 (만 원)", min_value=1000, max_value=500000, step=1000, key="appraisal")
+        appraisal = st.number_input("최초 감정가 (만 원)", min_value=1000, max_value=5000000, step=1000, key="appraisal")
         st.markdown(f"<div class='hint-won'>→ {fmt_won(appraisal)} ({fmt_krw(appraisal)})</div>", unsafe_allow_html=True)
 
-        sell_price = st.number_input("예상 급매 매도가 (만 원)", min_value=1000, max_value=500000, step=500, key="sell_price")
+        sell_price = st.number_input("예상 급매 매도가 (만 원)", min_value=1000, max_value=5000000, step=500, key="sell_price")
         st.markdown(f"<div class='hint-won'>→ {fmt_won(sell_price)} ({fmt_krw(sell_price)})</div>", unsafe_allow_html=True)
 
     with c2:
-        target_profit = st.number_input("목표 순수익 (만 원)", min_value=0, max_value=100000, step=500, key="target_profit")
+        target_profit = st.number_input("목표 순수익 (만 원)", min_value=0, max_value=1000000, step=500, key="target_profit")
         st.markdown(f"<div class='hint-won'>→ {fmt_won(target_profit)} ({fmt_krw(target_profit)})</div>", unsafe_allow_html=True)
 
         hold_months = st.number_input("예상 보유기간 (개월)", min_value=1, max_value=36, step=1, key="hold_months")
@@ -542,13 +544,13 @@ with tab2:
                 unsafe_allow_html=True,
             )
         else:
-            r_bid = st.number_input("예상 낙찰가 (만 원)", min_value=1000, max_value=500000, value=10000, step=500, key="r_bid")
+            r_bid = st.number_input("예상 낙찰가 (만 원)", min_value=1000, max_value=5000000, value=10000, step=500, key="r_bid")
             st.markdown(f"<div class='hint-won'>→ {fmt_won(r_bid)} ({fmt_krw(r_bid)})</div>", unsafe_allow_html=True)
 
-        r_deposit = st.number_input("임대 보증금 (만 원)", min_value=0, max_value=100000, value=3000, step=100)
+        r_deposit = st.number_input("임대 보증금 (만 원)", min_value=0, max_value=1000000, value=3000, step=100)
         st.markdown(f"<div class='hint-won'>→ {fmt_won(r_deposit)}</div>", unsafe_allow_html=True)
 
-        r_monthly = st.number_input("예상 월세 (만 원)", min_value=0, max_value=2000, value=150, step=5)
+        r_monthly = st.number_input("예상 월세 (만 원)", min_value=0, max_value=10000, value=150, step=5)
         st.markdown(f"<div class='hint-won'>→ {fmt_won(r_monthly)}</div>", unsafe_allow_html=True)
 
     with r2:
@@ -657,8 +659,8 @@ with st.expander("📖 사용법 및 주의사항", expanded=False):
     st.markdown("""
     <div class="guide-box">
         <b>1. 입력 방법 (직접 입력 vs 자동 입력)</b><br>
-        • 모든 금액은 <b>'만 원' 단위</b>로 입력합니다. (예: 6억 원 → 60000)<br>
-        • 급할 때는 1번 탭에 숫자만 바로 입력하고, 여유 있을 때는 맨 위 <b>[태인 정보 붙여넣기]</b>를 열어 경매 사이트 내용을 복사해 붙여넣으면 자동 채우기 됩니다.<br><br>
+        • 모든 금액은 <b>'만 원' 단위</b>로 입력합니다. (예: 6억 원 → 60000 / 100억 원 → 1000000)<br>
+        • 급할 때는 1번 탭에 숫자만 바로 입력하고, 여유 있을 때는 맨 위 <b>[유료 경매 사이트 정보 붙여넣기]</b>를 열어 사건 내용을 복사해 붙여넣으면 자동 채우기 됩니다.<br><br>
         <b>2. 적정 입찰 상한가 & 신호등</b><br>
         • 예상 급매가에서 목표 수익과 취득세·이자·수리비·중개비를 거꾸로 뺀 금액입니다.<br>
         • <b>적정 상한가 이하</b>로 낙찰받아야 목표 수익(세전)을 지킬 수 있습니다.<br><br>
