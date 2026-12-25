@@ -2,7 +2,7 @@ import streamlit as st
 from datetime import datetime
 
 # ---------------------------------------------------------
-# 1. 페이지 설정 및 고대비 다크모드 CSS (탭 버튼형 디자인 적용)
+# 1. 페이지 설정 및 고대비 다크모드 CSS
 # ---------------------------------------------------------
 st.set_page_config(
     page_title="경매 투자 계산기",
@@ -20,14 +20,32 @@ st.markdown("""
         max-width: 760px;
     }
 
-    /* 모든 위젯 라벨·설명·라디오 글자색 강제 밝게 고정 */
+    /* 모든 위젯 라벨·설명·라디오·체크박스 글자색 강제 밝게 고정 */
     label, .stMarkdown p, .stCaption, [data-testid="stWidgetLabel"] p {
         color: #e2e8f0 !important;
         font-weight: 600 !important;
     }
-    div[role="radiogroup"] label p {
+    div[role="radiogroup"] label p,
+    [data-testid="stCheckbox"] label p {
         color: #f8fafc !important;
         font-weight: 500 !important;
+    }
+
+    /* 입력칸(텍스트·숫자·특이사항) 내부 글자색 및 커서 진한 검정 고정 */
+    input, textarea {
+        color: #0f172a !important;
+        -webkit-text-fill-color: #0f172a !important;
+        caret-color: #0f172a !important;
+        background-color: #ffffff !important;
+    }
+    input::placeholder, textarea::placeholder {
+        color: #64748b !important;
+        -webkit-text-fill-color: #64748b !important;
+    }
+
+    /* 'Press Ctrl+Enter to apply' 영어 안내 문구 숨김 */
+    [data-testid="InputInstructions"] {
+        display: none !important;
     }
 
     /* 탭 메뉴: 버튼형(알약) 스타일로 선택/비선택 모두 또렷하게 */
@@ -343,24 +361,49 @@ with tab1:
 
 
 # =========================================================
-# TAB 2: 임대 수익 계산기 (월세)
+# TAB 2: 임대 수익 계산기 (월세 · 1번 탭 연동 지원)
 # =========================================================
 with tab2:
+    sync_tab1 = st.checkbox("🔗 1번 탭(경매 수익) 낙찰가·대출 조건 그대로 가져오기", value=True)
+
     r1, r2 = st.columns(2)
     with r1:
-        r_bid = st.number_input("예상 낙찰가 (만 원)", min_value=1000, max_value=300000, value=10000, step=500, key="r_bid")
-        st.markdown(f"<div class='hint-won'>→ {fmt_won(r_bid)} ({fmt_krw(r_bid)})</div>", unsafe_allow_html=True)
+        if sync_tab1:
+            r_bid = bid_price
+            st.markdown(
+                f"<div class='sub-card' style='margin-bottom:12px;'>"
+                f"<div class='muted'>연동된 예상 낙찰가</div>"
+                f"<div class='val-lg' style='color:#60a5fa;'>{fmt_krw(r_bid)}</div>"
+                f"<div class='muted'>{fmt_won(r_bid)}</div></div>",
+                unsafe_allow_html=True,
+            )
+        else:
+            r_bid = st.number_input("예상 낙찰가 (만 원)", min_value=1000, max_value=500000, value=10000, step=500, key="r_bid")
+            st.markdown(f"<div class='hint-won'>→ {fmt_won(r_bid)} ({fmt_krw(r_bid)})</div>", unsafe_allow_html=True)
 
-        r_deposit = st.number_input("임대 보증금 (만 원)", min_value=0, max_value=100000, value=1000, step=100)
+        r_deposit = st.number_input("임대 보증금 (만 원)", min_value=0, max_value=100000, value=3000, step=100)
         st.markdown(f"<div class='hint-won'>→ {fmt_won(r_deposit)}</div>", unsafe_allow_html=True)
 
-        r_monthly = st.number_input("예상 월세 (만 원)", min_value=0, max_value=2000, value=75, step=5)
+        r_monthly = st.number_input("예상 월세 (만 원)", min_value=0, max_value=2000, value=150, step=5)
         st.markdown(f"<div class='hint-won'>→ {fmt_won(r_monthly)}</div>", unsafe_allow_html=True)
 
     with r2:
-        r_loan_ratio = st.slider("대출 비율 (%)", min_value=0, max_value=85, value=70, step=5, key="r_loan")
-        r_loan_rate = st.number_input("대출금리 (%)", min_value=1.0, max_value=12.0, value=4.8, step=0.1, key="r_rate")
-        r_acq_rate = st.selectbox("취득·부대비용률 (%)", [4.6, 1.1, 5.0], index=0)
+        if sync_tab1:
+            r_loan_ratio = loan_ratio
+            r_loan_rate = loan_rate
+            r_acq_rate = acq_rate * 100.0
+            st.markdown(
+                f"<div class='sub-card' style='margin-bottom:12px;'>"
+                f"<div class='muted'>연동된 대출·취득세 조건</div>"
+                f"<div style='font-size:15px; font-weight:700; color:#f8fafc; margin-top:4px;'>"
+                f"대출 {r_loan_ratio}% · 금리 {r_loan_rate:.1f}% · 취득세 {r_acq_rate:.1f}%</div>"
+                f"<div class='muted' style='margin-top:4px;'>체크 해제 시 별도 물건 직접 입력 가능</div></div>",
+                unsafe_allow_html=True,
+            )
+        else:
+            r_loan_ratio = st.slider("대출 비율 (%)", min_value=0, max_value=85, value=70, step=5, key="r_loan")
+            r_loan_rate = st.number_input("대출금리 (%)", min_value=1.0, max_value=12.0, value=4.8, step=0.1, key="r_rate")
+            r_acq_rate = st.selectbox("취득·부대비용률 (%)", [4.6, 1.1, 5.0], index=0)
 
     r_loan_amt = r_bid * (r_loan_ratio / 100.0)
     r_acq_cost = r_bid * (r_acq_rate / 100.0) + 100.0
