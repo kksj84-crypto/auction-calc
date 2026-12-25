@@ -21,9 +21,12 @@ st.markdown("""
         max-width: 760px;
     }
 
-    /* 모든 위젯 라벨·설명·라디오·체크박스 글자색 강제 밝게 고정 */
-    label, .stMarkdown p, .stCaption, [data-testid="stWidgetLabel"] p {
+    /* 모든 위젯 라벨·설명·목록·라디오·체크박스 글자색 강제 밝게 고정 */
+    label, .stMarkdown p, .stMarkdown li, .stCaption, [data-testid="stWidgetLabel"] p {
         color: #e2e8f0 !important;
+        font-weight: 500 !important;
+    }
+    [data-testid="stWidgetLabel"] p {
         font-weight: 600 !important;
     }
     div[role="radiogroup"] label p,
@@ -100,6 +103,7 @@ st.markdown("""
         background-color: #182235 !important;
         color: #f8fafc !important;
         border-radius: 10px !important;
+        font-weight: 700 !important;
     }
 
     /* 위험 경고 배너 */
@@ -173,6 +177,23 @@ st.markdown("""
         color: #f1f5f9;
     }
     .cost-row:last-child { border-bottom: none; }
+
+    /* 사용법 박스 스타일 */
+    .guide-box {
+        font-size: 13.5px;
+        line-height: 1.65;
+        color: #e2e8f0;
+    }
+    .guide-box b { color: #93c5fd; }
+    .guide-warn {
+        margin-top: 10px;
+        padding: 10px 12px;
+        background-color: rgba(245, 158, 11, 0.12);
+        border: 1px solid rgba(245, 158, 11, 0.4);
+        border-radius: 8px;
+        color: #fde68a;
+        font-size: 12.5px;
+    }
 </style>
 """, unsafe_allow_html=True)
 
@@ -627,3 +648,25 @@ with tab3:
 
     st.markdown("<div style='color:#f8fafc; font-weight:700; margin-top:8px;'>📋 아래 박스 오른쪽 위 복사 아이콘을 누르면 한 번에 복사됩니다.</div>", unsafe_allow_html=True)
     st.code(memo_text, language=None)
+
+# ---------------------------------------------------------
+# 5. 하단 사용법 및 주의사항 (접기/펼치기)
+# ---------------------------------------------------------
+st.markdown("<div style='margin-top:16px;'></div>", unsafe_allow_html=True)
+with st.expander("📖 사용법 및 주의사항", expanded=False):
+    st.markdown("""
+    <div class="guide-box">
+        <b>1. 입력 방법 (직접 입력 vs 자동 입력)</b><br>
+        • 모든 금액은 <b>'만 원' 단위</b>로 입력합니다. (예: 6억 원 → 60000)<br>
+        • 급할 때는 1번 탭에 숫자만 바로 입력하고, 여유 있을 때는 맨 위 <b>[태인 정보 붙여넣기]</b>를 열어 경매 사이트 내용을 복사해 붙여넣으면 자동 채우기 됩니다.<br><br>
+        <b>2. 적정 입찰 상한가 & 신호등</b><br>
+        • 예상 급매가에서 목표 수익과 취득세·이자·수리비·중개비를 거꾸로 뺀 금액입니다.<br>
+        • <b>적정 상한가 이하</b>로 낙찰받아야 목표 수익(세전)을 지킬 수 있습니다.<br><br>
+        <b>3. 임대 수익 연동 & 임장 메모 저장</b><br>
+        • <b>[임대 수익]</b> 탭은 1번 탭 조건이 자동 연동되어, 보증금·월세만 넣으면 월세 수익률을 바로 비교할 수 있습니다.<br>
+        • 창을 닫으면 입력값이 사라지므로, <b>[임장 메모]</b> 탭 맨 아래 흰색 박스 오른쪽 위 <b>복사 아이콘</b>을 눌러 카카오톡이나 메모장에 보관하세요.
+        <div class="guide-warn">
+            ⚠️ <b>참고용 안내:</b> 본 계산기는 현장 10초 판정용 <b>세전 간이 도구</b>입니다. 실제 입찰 전에는 취득세 중과 여부, 양도세·종합소득세, 인수 권리(선순위 임차인 등)와 실제 수리비를 반드시 별도로 확인하세요.
+        </div>
+    </div>
+    """, unsafe_allow_html=True)
