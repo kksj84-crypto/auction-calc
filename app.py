@@ -6,7 +6,7 @@ from datetime import datetime
 # 1. 페이지 설정 및 고대비 다크모드 CSS
 # ---------------------------------------------------------
 st.set_page_config(
-    page_title="경매 투자 계산기",
+    page_title="경매 투자 안전마진 계산기",
     page_icon="🏠",
     layout="centered",
     initial_sidebar_state="collapsed",
@@ -163,6 +163,7 @@ st.markdown("""
     }
     .muted { color: #cbd5e1; font-size: 12px; }
     .hint-won { color: #60a5fa; font-size: 12px; font-weight: 600; margin-top: -10px; margin-bottom: 10px; }
+    .hint-ref { color: #93c5fd; font-size: 11.5px; margin-top: -6px; margin-bottom: 10px; }
 
     .val-xl {
         font-size: clamp(17px, 4.6vw, 23px);
@@ -225,7 +226,8 @@ FAIL_OPTIONS = [
 
 defaults = {
     "appraisal": 60000,
-    "sell_price": 62000,
+    "sell_price": 59000,
+    "recent_trade_ref": "",
     "target_profit": 3000,
     "hold_months": 6,
     "region_opt": "서울 (20%)",
@@ -281,6 +283,7 @@ def parse_auction_text(raw: str) -> dict:
         "m_case": "",
         "m_price": "",
         "m_fee": "",
+        "recent_trade_ref": "",
         "risk_warnings": [],
     }
 
@@ -331,7 +334,7 @@ def parse_auction_text(raw: str) -> dict:
             mon_txt = f" ({m_mon.group(1)})" if m_mon else ""
             res["m_fee"] = f"약 {round(fee_won / 10000):,}만 원{mon_txt}"
 
-    # 8) 본건 전용면적 추출 후 동일 평형(±2㎡) 최신 매매 실거래가 1건만 추출
+    # 8) 본건 전용면적 추출 후 동일 평형(±2㎡) 최신 매매 1건 추출 -> -5% 보수적 매도가 자동 적용
     target_area = None
     m_area = re.search(r'전용면적\s*([\d.]+)\s*㎡', raw)
     if not m_area:
@@ -349,10 +352,13 @@ def parse_auction_text(raw: str) -> dict:
 
     if matched_trade:
         t_date, t_area, t_man = matched_trade
+        conservative_man = max(1000, min(5000000, round(t_man * 0.95, -2)))
         res["m_price"] = f"최근 매매 {fmt_krw(t_man)} ({t_area}㎡ · {t_date})"
-        res["sell_price"] = max(1000, min(5000000, t_man))
+        res["recent_trade_ref"] = f"📌 최근 실거래 {fmt_krw(t_man)} ({t_area}㎡)에서 -5% 보수적 자동 반영"
+        res["sell_price"] = int(conservative_man)
     else:
         res["m_price"] = ""
+        res["recent_trade_ref"] = ""
         if "appraisal" in res:
             res["sell_price"] = res["appraisal"]
 
@@ -385,8 +391,8 @@ def parse_auction_text(raw: str) -> dict:
 # ---------------------------------------------------------
 # 4. 헤더 및 선택형 유료 경매 사이트 자동 입력 바
 # ---------------------------------------------------------
-st.markdown("<div style='font-size:24px; font-weight:800; color:#ffffff; margin-bottom:4px;'>🏠 경매 투자 계산기</div>", unsafe_allow_html=True)
-st.markdown("<div style='color:#cbd5e1; font-size:13px; margin-bottom:12px;'>현장 10초 판정 · 입력은 '만 원' 단위 (원 단위 자동 표시) · 세전 기준</div>", unsafe_allow_html=True)
+st.markdown("<div style='font-size:24px; font-weight:800; color:#ffffff; margin-bottom:4px;'>🏠 경매 투자 안전마진 계산기</div>", unsafe_allow_html=True)
+st.markdown("<div style='color:#cbd5e1; font-size:13px; margin-bottom:12px;'>현장 10초 판정 · 입력은 '만 원' 단위 (원 단위 자동 표시) · 세후 안전마진 기준</div>", unsafe_allow_html=True)
 
 with st.expander("📋 유료 경매 사이트 정보 붙여넣기 (선택 · 자동 입력)", expanded=False):
     raw_text = st.text_area(
@@ -399,7 +405,7 @@ with st.expander("📋 유료 경매 사이트 정보 붙여넣기 (선택 · �
             parsed = parse_auction_text(raw_text)
             for k, v in parsed.items():
                 st.session_state[k] = v
-            st.session_state["parse_notice"] = "✅ 경매 사이트 정보가 1번(수익)·3번(메모) 탭에 자동 입력되었습니다. 예상 급매가만 확인해 주세요!"
+            st.session_state["parse_notice"] = "✅ 경매 사이트 정보가 자동 입력되었습니다. (보수적 매도가 -5% 자동 반영)"
             st.rerun()
         else:
             st.warning("붙여넣은 내용이 없습니다.")
@@ -407,10 +413,10 @@ with st.expander("📋 유료 경매 사이트 정보 붙여넣기 (선택 · �
 if st.session_state.get("parse_notice"):
     st.success(st.session_state["parse_notice"])
 
-tab1, tab2, tab3 = st.tabs(["💰 경매 수익", "🏢 임대 수익", "📝 임장 메모"])
+tab1, tab2, tab3 = st.tabs(["💰 안전마진", "🏢 임대 수익", "📝 임장 메모"])
 
 # =========================================================
-# TAB 1: 경매 수익 계산기
+# TAB 1: 경매 안전마진 계산기
 # =========================================================
 with tab1:
     if st.session_state.get("risk_warnings"):
@@ -425,11 +431,13 @@ with tab1:
         appraisal = st.number_input("최초 감정가 (만 원)", min_value=1000, max_value=5000000, step=1000, key="appraisal")
         st.markdown(f"<div class='hint-won'>→ {fmt_won(appraisal)} ({fmt_krw(appraisal)})</div>", unsafe_allow_html=True)
 
-        sell_price = st.number_input("예상 급매 매도가 (만 원)", min_value=1000, max_value=5000000, step=500, key="sell_price")
+        sell_price = st.number_input("보수적 예상 매도가 (만 원)", min_value=1000, max_value=5000000, step=500, key="sell_price")
         st.markdown(f"<div class='hint-won'>→ {fmt_won(sell_price)} ({fmt_krw(sell_price)})</div>", unsafe_allow_html=True)
+        if st.session_state.get("recent_trade_ref"):
+            st.markdown(f"<div class='hint-ref'>{st.session_state['recent_trade_ref']}</div>", unsafe_allow_html=True)
 
     with c2:
-        target_profit = st.number_input("목표 순수익 (만 원)", min_value=0, max_value=1000000, step=500, key="target_profit")
+        target_profit = st.number_input("목표 세후 순수익 (만 원)", min_value=0, max_value=1000000, step=500, key="target_profit")
         st.markdown(f"<div class='hint-won'>→ {fmt_won(target_profit)} ({fmt_krw(target_profit)})</div>", unsafe_allow_html=True)
 
         hold_months = st.number_input("예상 보유기간 (개월)", min_value=1, max_value=36, step=1, key="hold_months")
@@ -505,6 +513,16 @@ with tab1:
         )
         acq_rate = 0.011 if "1.1%" in acq_option else 0.046
 
+    tax_option = st.radio(
+        "예상 세율 (양도세·종소세 간이 적용)",
+        ["세전 (0%)", "20%", "30%", "40%"],
+        index=1,
+        horizontal=True,
+    )
+    tax_map = {"세전 (0%)": 0.0, "20%": 0.20, "30%": 0.30, "40%": 0.40}
+    tax_rate = tax_map[tax_option]
+    tax_label = "세전" if tax_rate == 0 else f"세후 · {int(tax_rate*100)}%"
+
     etc_fixed_cost = 150.0
     acq_cost = bid_price * acq_rate
     loan_amount = bid_price * (loan_ratio / 100.0)
@@ -512,25 +530,30 @@ with tab1:
     brokerage_cost = calc_brokerage_fee(sell_price)
     total_extra_cost = acq_cost + interest_cost + brokerage_cost + repair_cost + etc_fixed_cost
 
-    net_profit = sell_price - bid_price - total_extra_cost
+    pre_tax_profit = sell_price - bid_price - total_extra_cost
+    tax_cost = pre_tax_profit * tax_rate if pre_tax_profit > 0 else 0.0
+    net_profit = pre_tax_profit - tax_cost
+
     my_cash = (bid_price - loan_amount) + acq_cost + repair_cost + etc_fixed_cost
     roi = (net_profit / my_cash * 100) if my_cash > 0 else 0.0
+    safety_margin_pct = (net_profit / sell_price * 100) if sell_price > 0 else 0.0
 
+    pre_tax_target = (target_profit / (1.0 - tax_rate)) if (target_profit > 0 and tax_rate < 1.0) else target_profit
     cost_factor = 1.0 + acq_rate + (loan_ratio / 100.0) * (loan_rate / 100.0) * (hold_months / 12.0)
-    max_bid_limit = (sell_price - brokerage_cost - repair_cost - etc_fixed_cost - target_profit) / cost_factor
+    max_bid_limit = (sell_price - brokerage_cost - repair_cost - etc_fixed_cost - pre_tax_target) / cost_factor
 
     if max_bid_limit < min_sale_price:
-        sig_class, sig_title, sig_color = "hero-red", "🔴 이번 회차 패스 (유찰 대기)", "#f87171"
+        sig_class, sig_title, sig_color = "hero-red", "🔴 손실 위험 · 입찰 포기 (유찰 대기)", "#f87171"
         sig_desc = f"최저가({fmt_krw(min_sale_price)})가 적정 상한가보다 비쌉니다. 다음 유찰을 기다리세요."
     elif bid_price <= max_bid_limit and net_profit >= target_profit:
-        sig_class, sig_title, sig_color = "hero-green", "🟢 입찰 검토 가능", "#34d399"
-        sig_desc = f"입찰 상한가 대비 {fmt_krw(max_bid_limit - bid_price)} 여유가 있습니다."
-    elif net_profit > 0 and bid_price <= max_bid_limit * 1.03:
-        sig_class, sig_title, sig_color = "hero-yellow", "🟡 수익성 재검토 필요", "#fbbf24"
-        sig_desc = f"목표 수익({fmt_krw(target_profit)})에 다소 못 미칩니다. 입찰가를 낮추세요."
+        sig_class, sig_title, sig_color = "hero-green", "🟢 안전마진 충분 · 입찰 검토", "#34d399"
+        sig_desc = f"입찰 상한가 대비 {fmt_krw(max_bid_limit - bid_price)} 여유 · 안전마진율 {safety_margin_pct:.1f}%"
+    elif net_profit > 0:
+        sig_class, sig_title, sig_color = "hero-yellow", "🟡 수익성 부족 · 가격 조정 필요", "#fbbf24"
+        sig_desc = f"목표 수익({fmt_krw(target_profit)})에 못 미칩니다. 입찰가를 {fmt_krw(max_bid_limit)} 이하로 낮추세요."
     else:
-        sig_class, sig_title, sig_color = "hero-red", "🔴 입찰 가격 초과 또는 수익성 부족", "#f87171"
-        sig_desc = f"상한가보다 {fmt_krw(bid_price - max_bid_limit)} 비쌉니다. 추격 입찰 금지!"
+        sig_class, sig_title, sig_color = "hero-red", "🔴 손실 위험 · 입찰 포기", "#f87171"
+        sig_desc = f"보수적 매도가 기준 손실 구간입니다. 상한가보다 {fmt_krw(bid_price - max_bid_limit)} 비쌉니다."
 
     st.markdown(f"""
     <div class="hero-box {sig_class}">
@@ -538,9 +561,9 @@ with tab1:
         <div style="margin-top:4px; color:#f1f5f9; font-size:13.5px;">{sig_desc}</div>
         <div class="grid-2">
             <div class="sub-card">
-                <div class="muted">예상 순수익 (세전)</div>
+                <div class="muted">예상 순수익 ({tax_label})</div>
                 <div class="val-xl" style="color:{'#34d399' if net_profit > 0 else '#f87171'};">{fmt_krw(net_profit)}</div>
-                <div class="muted">{fmt_won(net_profit)}</div>
+                <div class="muted">안전마진율 {safety_margin_pct:.1f}% (매도가 대비)</div>
             </div>
             <div class="sub-card">
                 <div class="muted">적정 입찰 상한가</div>
@@ -555,27 +578,28 @@ with tab1:
             <div class="sub-card">
                 <div class="muted">실투자금 수익률 (ROI)</div>
                 <div class="val-lg" style="color:{'#34d399' if roi > 0 else '#f87171'};">{roi:.1f}%</div>
-                <div class="muted">보유 {hold_months}개월 기준</div>
+                <div class="muted">보유 {hold_months}개월 · {tax_label}</div>
             </div>
         </div>
     </div>
     """, unsafe_allow_html=True)
 
-    with st.expander("🧾 세부 부대비용 내역 보기", expanded=False):
+    with st.expander("🧾 세부 부대비용 및 세금 내역 보기", expanded=False):
         st.markdown(f"""
         <div class="cost-row"><span>취득 관련 비용 ({acq_rate*100:.1f}%)</span><b>{fmt_won(acq_cost)}</b></div>
         <div class="cost-row"><span>대출이자 ({hold_months}개월, 연 {loan_rate:.1f}%)</span><b>{fmt_won(interest_cost)}</b></div>
         <div class="cost-row"><span>매도 중개수수료 (추정)</span><b>{fmt_won(brokerage_cost)}</b></div>
         <div class="cost-row"><span>명도·수리비 ({repair_preset.split()[0]})</span><b>{fmt_won(repair_cost)}</b></div>
         <div class="cost-row"><span>기타 부대비용 (법무·등기 등)</span><b>{fmt_won(etc_fixed_cost)}</b></div>
-        <div class="cost-row" style="color:#fbbf24;"><span><b>총 부대비용 합계</b></span><b>{fmt_won(total_extra_cost)}</b></div>
+        <div class="cost-row"><span>예상 세금 ({tax_option})</span><b>{fmt_won(tax_cost)}</b></div>
+        <div class="cost-row" style="color:#fbbf24;"><span><b>총 비용·세금 합계</b></span><b>{fmt_won(total_extra_cost + tax_cost)}</b></div>
         """, unsafe_allow_html=True)
 
     st.session_state["calc_summary"] = (
         f"- 감정가: {fmt_krw(appraisal)} / 최저가({fail_opt}, {min_sale_pct:.1f}%): {fmt_krw(min_sale_price)}\n"
-        f"- 입찰보증금({int(deposit_rate*100)}%): {fmt_krw(bid_deposit)} ({fmt_won(bid_deposit)})\n"
-        f"- 입찰 상한가(목표 {fmt_krw(target_profit)}): {fmt_krw(max_bid_limit)} ({max_bid_limit/appraisal*100:.1f}%)\n"
-        f"- 시뮬레이션 낙찰가: {fmt_krw(bid_price)} → 예상 순수익 {fmt_krw(net_profit)} (ROI {roi:.1f}%)\n"
+        f"- 보수적 예상 매도가: {fmt_krw(sell_price)} / 입찰보증금({int(deposit_rate*100)}%): {fmt_krw(bid_deposit)}\n"
+        f"- 적정 입찰 상한가(목표 {fmt_krw(target_profit)}, {tax_label}): {fmt_krw(max_bid_limit)} ({max_bid_limit/appraisal*100:.1f}%)\n"
+        f"- 시뮬레이션 낙찰가: {fmt_krw(bid_price)} → 순수익 {fmt_krw(net_profit)} (안전마진율 {safety_margin_pct:.1f}%, ROI {roi:.1f}%)\n"
         f"- 판정: {sig_title}"
     )
 
@@ -584,7 +608,7 @@ with tab1:
 # TAB 2: 임대 수익 계산기 (월세 · 1번 탭 연동 지원)
 # =========================================================
 with tab2:
-    sync_tab1 = st.checkbox("🔗 1번 탭(경매 수익) 낙찰가·대출 조건 그대로 가져오기", value=True)
+    sync_tab1 = st.checkbox("🔗 1번 탭(안전마진) 낙찰가·대출 조건 그대로 가져오기", value=True)
 
     r1, r2 = st.columns(2)
     with r1:
@@ -699,7 +723,7 @@ with tab3:
 ■ 미납 관리비: {m_fee or '-'}{warn_txt}
 ■ 현장 특이사항: {m_note or '-'}
 
-[수익 계산 요약]
+[안전마진 계산 요약]
 {calc_txt}"""
 
     st.markdown("<div style='color:#f8fafc; font-weight:700; margin-top:8px;'>📋 아래 박스 오른쪽 위 복사 아이콘을 누르면 한 번에 복사됩니다.</div>", unsafe_allow_html=True)
@@ -714,15 +738,14 @@ with st.expander("📖 사용법 및 주의사항", expanded=False):
     <div class="guide-box">
         <b>1. 입력 방법 (직접 입력 vs 자동 입력)</b><br>
         • 모든 금액은 <b>'만 원' 단위</b>로 입력합니다. (예: 6억 원 → 60000 / 100억 원 → 1000000)<br>
-        • 급할 때는 1번 탭에 숫자만 바로 입력하고, 여유 있을 때는 맨 위 <b>[유료 경매 사이트 정보 붙여넣기]</b>를 열어 사건 내용을 복사해 붙여넣으면 자동 채우기 됩니다.<br><br>
-        <b>2. 적정 입찰 상한가 & 신호등</b><br>
-        • 예상 급매가에서 목표 수익과 취득세·이자·수리비·중개비를 거꾸로 뺀 금액입니다.<br>
-        • <b>적정 상한가 이하</b>로 낙찰받아야 목표 수익(세전)을 지킬 수 있습니다.<br><br>
+        • 맨 위 <b>[유료 경매 사이트 정보 붙여넣기]</b>를 사용하면 동일 평형 실거래가에서 <b>-5%를 낮춘 보수적 매도가</b>가 자동 반영됩니다.<br><br>
+        <b>2. 세후 안전마진 & 3단계 판정</b><br>
+        • 보수적 매도가에서 취득세·이자·수리비·중개비·예상 세금을 모두 뺀 <b>세후 순수익</b>으로 입찰 여부를 판정합니다.<br>
+        • 🟢 안전마진 충분 · 🟡 가격 조정 필요 · 🔴 손실 위험(입찰 포기) 기준으로 객관적인 입찰 상한가를 지킬 수 있습니다.<br><br>
         <b>3. 임대 수익 연동 & 임장 메모 저장</b><br>
-        • <b>[임대 수익]</b> 탭은 1번 탭 조건이 자동 연동되어, 보증금·월세만 넣으면 월세 수익률을 바로 비교할 수 있습니다.<br>
-        • 창을 닫으면 입력값이 사라지므로, <b>[임장 메모]</b> 탭 맨 아래 흰색 박스 오른쪽 위 <b>복사 아이콘</b>을 눌러 카카오톡이나 메모장에 보관하세요.
+        • <b>[임대 수익]</b> 탭은 1번 탭 조건이 자동 연동되며, <b>[임장 메모]</b> 탭 맨 아래 복사 아이콘으로 결과를 바로 보관할 수 있습니다.
         <div class="guide-warn">
-            ⚠️ <b>참고용 안내:</b> 본 계산기는 현장 10초 판정용 <b>세전 간이 도구</b>입니다. 실제 입찰 전에는 취득세 중과 여부, 양도세·종합소득세, 인수 권리(선순위 임차인 등)와 실제 수리비를 반드시 별도로 확인하세요.
+            ⚠️ <b>참고용 안내:</b> 본 계산기는 현장 10초 판정용 간이 도구입니다. 실제 입찰 전에는 취득세 중과 여부, 실제 세율, 인수 권리(선순위 임차인 등)와 수리비를 반드시 별도로 확인하세요.
         </div>
     </div>
     """, unsafe_allow_html=True)
