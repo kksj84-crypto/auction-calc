@@ -318,7 +318,7 @@ def parse_auction_text(raw: str) -> dict:
         res["fail_opt"] = FAIL_OPTIONS[fail_idx]
 
     # 6) 입찰보증금 (10% vs 20%)
-    if re.search(r'입\s*-?\s*찰\s*-?\s*보\s*-?\s*증\s*-?\s*금[\s\S]{0,20}?\(20\%\)', raw):
+    if re.search(r'입\s*-?\s*찰\s*-?\s*보\s*-?\s*증\s*-?\s*금[\s\S]{0,20}?\(20%\)', raw):
         res["deposit_opt"] = "재경매 (20%)"
     else:
         res["deposit_opt"] = "일반 (10%)"
@@ -748,4 +748,7 @@ with st.expander("📖 사용법 및 주의사항", expanded=False):
         <b>3. 임대 수익 연동 & 임장 메모 저장</b><br>
         • <b>[임대 수익]</b> 탭은 1번 탭의 낙찰가·대출·수리비가 자동 연동되며, <b>[임장 메모]</b> 탭 맨 아래 복사 아이콘으로 결과를 바로 보관할 수 있습니다.
         <div class="guide-warn">
-            ⚠️ <b>참고용 안내:</b> 본 계산기는
+            ⚠️ <b>참고용 안내:</b> 본 계산기는 현장 10초 판정용 간이 도구입니다. 실제 입찰 전에는 취득세 중과 여부, 실제 세율, 인수 권리(선순위 임차인 등)와 수리비를 반드시 별도로 확인하세요.
+        </div>
+    </div>
+    """, unsafe_allow_html=True)
