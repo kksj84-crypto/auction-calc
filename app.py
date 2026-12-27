@@ -318,7 +318,7 @@ def parse_auction_text(raw: str) -> dict:
         res["fail_opt"] = FAIL_OPTIONS[fail_idx]
 
     # 6) 입찰보증금 (10% vs 20%)
-    if re.search(r'입\s*-?\s*찰\s*-?\s*보\s*-?\s*증\s*-?\s*금[\s\S]{0,20}?\(20%\)', raw):
+    if re.search(r'입\s*-?\s*찰\s*-?\s*보\s*-?\s*증\s*-?\s*금[\s\S]{0,20}?\(20\%\)', raw):
         res["deposit_opt"] = "재경매 (20%)"
     else:
         res["deposit_opt"] = "일반 (10%)"
@@ -608,7 +608,7 @@ with tab1:
 # TAB 2: 임대 수익 계산기 (월세 · 1번 탭 연동 지원)
 # =========================================================
 with tab2:
-    sync_tab1 = st.checkbox("🔗 1번 탭(안전마진) 낙찰가·대출 조건 그대로 가져오기", value=True)
+    sync_tab1 = st.checkbox("🔗 1번 탭(안전마진) 낙찰가·대출·수리비 그대로 가져오기", value=True)
 
     r1, r2 = st.columns(2)
     with r1:
@@ -636,22 +636,25 @@ with tab2:
             r_loan_ratio = loan_ratio
             r_loan_rate = loan_rate
             r_acq_rate = acq_rate * 100.0
+            r_repair = repair_cost
             st.markdown(
                 f"<div class='sub-card' style='margin-bottom:12px;'>"
-                f"<div class='muted'>연동된 대출·취득세 조건</div>"
-                f"<div style='font-size:15px; font-weight:700; color:#f8fafc; margin-top:4px;'>"
+                f"<div class='muted'>연동된 대출·취득세·수리비 조건</div>"
+                f"<div style='font-size:14.5px; font-weight:700; color:#f8fafc; margin-top:4px;'>"
                 f"대출 {r_loan_ratio}% · 금리 {r_loan_rate:.1f}% · 취득세 {r_acq_rate:.1f}%</div>"
-                f"<div class='muted' style='margin-top:4px;'>체크 해제 시 별도 물건 직접 입력 가능</div></div>",
+                f"<div class='muted' style='margin-top:4px;'>명도·수리비 {fmt_krw(r_repair)} + 부대비 150만 원 포함</div></div>",
                 unsafe_allow_html=True,
             )
         else:
             r_loan_ratio = st.slider("대출 비율 (%)", min_value=0, max_value=85, value=70, step=5, key="r_loan")
             r_loan_rate = st.number_input("대출금리 (%)", min_value=1.0, max_value=12.0, value=4.8, step=0.1, key="r_rate")
             r_acq_rate = st.selectbox("취득·부대비용률 (%)", [4.6, 1.1, 5.0], index=0)
+            r_repair = st.number_input("명도·수리비 (만 원)", min_value=0, max_value=100000, value=700, step=100, key="r_repair")
+            st.markdown(f"<div class='hint-won'>→ {fmt_won(r_repair)}</div>", unsafe_allow_html=True)
 
     r_loan_amt = r_bid * (r_loan_ratio / 100.0)
-    r_acq_cost = r_bid * (r_acq_rate / 100.0) + 100.0
-    r_my_cash = (r_bid + r_acq_cost) - r_loan_amt - r_deposit
+    r_acq_cost = r_bid * (r_acq_rate / 100.0) + 150.0
+    r_my_cash = (r_bid + r_acq_cost + r_repair) - r_loan_amt - r_deposit
     r_monthly_int = (r_loan_amt * (r_loan_rate / 100.0)) / 12.0
     r_net_monthly = r_monthly - r_monthly_int
     r_annual_yield = ((r_net_monthly * 12) / r_my_cash * 100) if r_my_cash > 0 else 0.0
@@ -678,7 +681,7 @@ with tab2:
                 <div class="muted">월세 {r_monthly:,}만 - 이자 {r_monthly_int:.1f}만</div>
             </div>
             <div class="sub-card">
-                <div class="muted">총 실투자금</div>
+                <div class="muted">총 실투자금 (수리비 포함)</div>
                 <div class="val-lg" style="color:#f8fafc;">{fmt_krw(r_my_cash)}</div>
                 <div class="muted">{fmt_won(r_my_cash)}</div>
             </div>
@@ -743,9 +746,6 @@ with st.expander("📖 사용법 및 주의사항", expanded=False):
         • 보수적 매도가에서 취득세·이자·수리비·중개비·예상 세금을 모두 뺀 <b>세후 순수익</b>으로 입찰 여부를 판정합니다.<br>
         • 🟢 안전마진 충분 · 🟡 가격 조정 필요 · 🔴 손실 위험(입찰 포기) 기준으로 객관적인 입찰 상한가를 지킬 수 있습니다.<br><br>
         <b>3. 임대 수익 연동 & 임장 메모 저장</b><br>
-        • <b>[임대 수익]</b> 탭은 1번 탭 조건이 자동 연동되며, <b>[임장 메모]</b> 탭 맨 아래 복사 아이콘으로 결과를 바로 보관할 수 있습니다.
+        • <b>[임대 수익]</b> 탭은 1번 탭의 낙찰가·대출·수리비가 자동 연동되며, <b>[임장 메모]</b> 탭 맨 아래 복사 아이콘으로 결과를 바로 보관할 수 있습니다.
         <div class="guide-warn">
-            ⚠️ <b>참고용 안내:</b> 본 계산기는 현장 10초 판정용 간이 도구입니다. 실제 입찰 전에는 취득세 중과 여부, 실제 세율, 인수 권리(선순위 임차인 등)와 수리비를 반드시 별도로 확인하세요.
-        </div>
-    </div>
-    """, unsafe_allow_html=True)
+            ⚠️ <b>참고용 안내:</b> 본 계산기는
